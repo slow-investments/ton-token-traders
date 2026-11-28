@@ -1,9 +1,13 @@
 """Command-line entry point."""
 
 import argparse
+import sys
 import time
 
+from .addresses import to_friendly, to_raw
+from .http import ApiError
 from .period import parse_period
+from .pools import find_pools, geckoterminal_api
 
 
 def _period_arg(text: str) -> int:
@@ -31,10 +35,27 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        token = to_raw(args.token)
+    except ValueError as exc:
+        parser.error(str(exc))
     end = int(time.time())
     start = end - args.period
-    print(f"token:  {args.token}")
+    print(f"token:  {to_friendly(token)}")
     print(f"period: {time.strftime('%Y-%m-%d %H:%M', time.gmtime(start))}"
           f" … {time.strftime('%Y-%m-%d %H:%M', time.gmtime(end))} UTC")
+
+    try:
+        pools = find_pools(geckoterminal_api(), token)
+    except ApiError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if not pools:
+        print("No DEX pools found for this token.")
+        return 0
+    print(f"pools:  {len(pools)}")
+    for pool in pools:
+        print(f"  {to_friendly(pool.address)}  {pool.dex:<12} {pool.name:<28} ${pool.reserve_usd:>12,.2f}")
     return 0
