@@ -1,11 +1,16 @@
 """Command-line entry point."""
 
 import argparse
+import json
 import sys
 import time
 
 from .addresses import to_friendly, to_raw
+from .holders import build_history, default_step, snapshot_times
+from .holders_report import format_duration, format_history, history_to_dict
 from .http import ApiError
+from .labels import CONTRACT, DEX, address_kind
+from .ledger import load_ledger
 from .period import parse_period
 from .pools import Pool, find_pools, geckoterminal_api
 from .report import aggregate, format_report, write_csv
@@ -49,6 +54,27 @@ def build_parser() -> argparse.ArgumentParser:
     traders.add_argument("-n", "--top", type=int, default=20, metavar="N", help="rows per table (default: 20)")
     traders.add_argument("--csv", metavar="FILE", help="also write the totals of every trader to a CSV file")
     traders.set_defaults(run=run_traders)
+
+    holders = commands.add_parser(
+        "holders",
+        help="how the top holders changed over the period",
+        description="Show the top holders of a TON jetton at several past moments and what changed between them.",
+    )
+    _add_common_arguments(holders)
+    holders.add_argument("-n", "--top", type=int, default=10, metavar="N", help="size of the top (default: 10)")
+    holders.add_argument(
+        "--step",
+        type=_period_arg,
+        metavar="STEP",
+        help="distance between snapshots, like the period: 12h, 1d… (default: chosen to give up to 8 intervals)",
+    )
+    holders.add_argument(
+        "--wallets-only",
+        action="store_true",
+        help="rank only wallets: leave out DEX pools and other contracts",
+    )
+    holders.add_argument("--json", metavar="FILE", help="also write snapshots and changes to a JSON file")
+    holders.set_defaults(run=run_holders)
     return parser
 
 
@@ -95,6 +121,40 @@ def run_traders(args: argparse.Namespace, token: str) -> int:
     if args.csv:
         write_csv(args.csv, stats, decimals=jetton.decimals)
         _log(f"Saved {len(stats)} traders to {args.csv}")
+    return 0
+
+
+def run_holders(args: argparse.Namespace, token: str) -> int:
+    end = int(time.time())
+    start = end - args.period
+    step = args.step or default_step(args.period)
+    try:
+        times = snapshot_times(start, end, step)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    toncenter = toncenter_api()
+
+    jetton = fetch_jetton_info(toncenter, token)
+    if jetton is None:
+        print(f"error: {to_friendly(token)} is not a known jetton master", file=sys.stderr)
+        return 1
+
+    _log(f"Loading balances and movements of {jetton.symbol} over the last {format_duration(args.period)}…")
+    ledger = load_ledger(toncenter, token, start, end)
+    _log(f"  {len(ledger.balances)} holders, {len(ledger.movements)} movements")
+
+    kinds = {address: address_kind(info) for address, info in ledger.addresses.items()}
+    dex = {address for address, kind in kinds.items() if kind == DEX}
+    excluded = {address for address, kind in kinds.items() if kind in (DEX, CONTRACT)} if args.wallets_only else set()
+    history = build_history(ledger, times, args.top, dex=dex, excluded=excluded)
+    data = history_to_dict(history, jetton, ledger.addresses, step=step)
+
+    print(format_history(data))
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as file:
+            json.dump(data, file, ensure_ascii=False, indent=1)
+        _log(f"Saved JSON to {args.json}")
     return 0
 
 
