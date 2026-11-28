@@ -1,0 +1,19 @@
+[project]
+name = "ton-token-traders"
+version = "0.1.0"
+description = "Who bought and who sold a TON jetton over a given period"
+authors = [
+    { name = "Victor Omelyanenko" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+ton-token-traders = "ton_token_traders.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
