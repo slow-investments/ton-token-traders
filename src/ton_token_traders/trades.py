@@ -34,8 +34,8 @@ class TradeScan:
     """Result of scanning pools: the trades plus counters of what was left out."""
 
     trades: list[Trade] = field(default_factory=list)
-    failed: int = 0  # swaps that reverted (funds were returned)
-    transit: int = 0  # multi-hop swaps where the jetton was only an intermediate step
+    failed: int = 0  # swaps that reverted (the input asset was returned)
+    transit: int = 0  # swaps that touched the jetton's pools without the trader buying or selling it
 
 
 def _asset(address: str | None) -> str | None:
@@ -46,15 +46,27 @@ def _asset(address: str | None) -> str | None:
     return None if address in PROXY_TON else address
 
 
-def classify_swap(action: dict, token: str) -> Trade | None:
-    """Interpret a successful ``jetton_swap`` action as a buy or a sell of ``token``.
+def swap_assets(action: dict) -> tuple[str | None, str | None]:
+    """Return the assets the trader actually gave and received (None means TON).
 
-    Returns None when the trader neither ends up with the token nor gives it away,
-    i.e. the token was only an intermediate hop of the route.
+    These are taken from the transfers, not from the declared route: when a multi-hop
+    route breaks half-way the trader is left with an intermediate asset, and when a
+    swap reverts the trader gets the input asset back.
     """
     details = action["details"]
-    asset_in = _asset(details.get("asset_in"))
-    asset_out = _asset(details.get("asset_out"))
+    given = details["dex_incoming_transfer"].get("asset", details.get("asset_in"))
+    received = details["dex_outgoing_transfer"].get("asset", details.get("asset_out"))
+    return _asset(given), _asset(received)
+
+
+def classify_swap(action: dict, token: str) -> Trade | None:
+    """Interpret a ``jetton_swap`` action as a buy or a sell of ``token``.
+
+    Returns None when the trader neither ends up with the token nor gives it away,
+    e.g. the token was only an intermediate hop of the route or the swap was refunded.
+    """
+    details = action["details"]
+    asset_in, asset_out = swap_assets(action)
     amount_in = int(details["dex_incoming_transfer"]["amount"])
     amount_out = int(details["dex_outgoing_transfer"]["amount"])
 
@@ -83,8 +95,12 @@ def scan_actions(actions: Iterable[dict], token: str, scan: TradeScan, seen: set
             continue
         seen.add(action["action_id"])
         if not action.get("success"):
-            scan.failed += 1
-            continue
+            given, received = swap_assets(action)
+            if given == received:  # reverted: the trader got the input asset back
+                scan.failed += 1
+                continue
+            # Otherwise a multi-hop route broke half-way and the trader kept an
+            # intermediate asset: a real exchange, classified like any other.
         trade = classify_swap(action, token)
         if trade is None:
             scan.transit += 1

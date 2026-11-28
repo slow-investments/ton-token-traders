@@ -7,7 +7,11 @@ PTON_V1 = "0:8CDC1D7640AD5EE326527FC1AD0514F468B30DC84B0173F0E155F451B4E11F7C"
 TRADER = "0:E5DEC278A129FBC1276EE965A73482CA62D17AF21ADC753AE40D0CE7D7D2CB0B"
 
 
-def swap(action_id, asset_in, amount_in, asset_out, amount_out, *, success=True, time=1000, dex="dedust"):
+def swap(
+    action_id, asset_in, amount_in, asset_out, amount_out, *, success=True, time=1000, dex="dedust", declared=None
+):
+    """Build a jetton_swap action; ``declared`` overrides the route's (asset_in, asset_out)."""
+    declared_in, declared_out = declared or (asset_in, asset_out)
     return {
         "action_id": action_id,
         "type": "jetton_swap",
@@ -16,10 +20,10 @@ def swap(action_id, asset_in, amount_in, asset_out, amount_out, *, success=True,
         "details": {
             "dex": dex,
             "sender": TRADER.lower(),
-            "asset_in": asset_in,
-            "asset_out": asset_out,
-            "dex_incoming_transfer": {"amount": str(amount_in)},
-            "dex_outgoing_transfer": {"amount": str(amount_out)},
+            "asset_in": declared_in,
+            "asset_out": declared_out,
+            "dex_incoming_transfer": {"asset": asset_in, "amount": str(amount_in)},
+            "dex_outgoing_transfer": {"asset": asset_out, "amount": str(amount_out)},
         },
     }
 
@@ -53,6 +57,30 @@ def test_route_through_the_token_is_not_a_trade():
     # TON -> TOKEN -> OTHER -> TON arbitrage: the token is only an intermediate hop.
     assert classify_swap(swap("a", None, 375_186_000, None, 399_393_572), TOKEN) is None
     assert classify_swap(swap("b", OTHER, 1, None, 2), TOKEN) is None
+
+
+def test_declared_route_is_used_when_transfers_carry_no_asset():
+    action = swap("a", None, 10, None, 100, declared=(None, TOKEN))
+    del action["details"]["dex_incoming_transfer"]["asset"]
+    del action["details"]["dex_outgoing_transfer"]["asset"]
+    assert classify_swap(action, TOKEN).side == BUY
+
+
+def test_broken_route_that_leaves_the_trader_with_the_token_is_a_buy():
+    # Declared TON -> TOKEN -> OTHER -> TON; the second hop failed, so the trader kept the token.
+    action = swap("a", None, 333_041_000, TOKEN, 15_207_308_159, success=False, declared=(None, None))
+    scan = TradeScan()
+    scan_actions([action], TOKEN, scan, set())
+    assert [(t.side, t.token_amount, t.ton_amount) for t in scan.trades] == [(BUY, 15_207_308_159, 333_041_000)]
+    assert (scan.failed, scan.transit) == (0, 0)
+
+
+def test_broken_route_that_ends_in_another_asset_is_not_a_trade():
+    # Declared TON -> TOKEN -> OTHER -> TON, stopped at OTHER: the token was only passed through.
+    action = swap("a", None, 5_000_000_000, OTHER, 663, success=False, declared=(None, None))
+    scan = TradeScan()
+    scan_actions([action], TOKEN, scan, set())
+    assert (scan.trades, scan.failed, scan.transit) == ([], 0, 1)
 
 
 def test_scan_actions_counts_failed_transit_and_duplicates():
