@@ -47,6 +47,24 @@ def fetch_jetton_info(api: JsonApi, token: str) -> JettonInfo | None:
     )
 
 
+def iter_pages(
+    api: JsonApi, path: str, key: str, params: dict, *, page_size: int = PAGE_SIZE
+) -> Iterator[dict]:
+    """Yield whole response pages of an offset-paginated endpoint until ``key`` runs out.
+
+    Whole pages are yielded (not rows) because each carries its own ``address_book``.
+    """
+    offset = 0
+    while True:
+        page = api.get(path, {**params, "limit": page_size, "offset": offset})
+        rows = page.get(key) or []
+        if rows:
+            yield page
+        if len(rows) < page_size:
+            return
+        offset += page_size
+
+
 def iter_actions(
     api: JsonApi,
     account: str,
