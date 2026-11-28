@@ -41,7 +41,7 @@ def history_to_dict(
 
     def change_to_dict(change: Change) -> dict:
         flows = change.flows
-        return {
+        result = {
             "holder": key(change.holder),
             "kind": change.kind,
             "rank_from": change.rank_from,
@@ -62,6 +62,8 @@ def history_to_dict(
                 for partner, net in flows.partners
             ],
         }
+        result["cause"] = _cause(result, address_kind(addresses.get(change.holder)))
+        return result
 
     snapshots = history.snapshots
     return {
@@ -135,12 +137,12 @@ def _cause(change: dict, kind: str) -> str:
     return ", ".join(parts)
 
 
+def _place(rank: int | None) -> str:
+    return "none" if rank is None else f"#{rank}"
+
+
 def _move(change: dict, top: int) -> str:
-    rank_from, rank_to = change["rank_from"], change["rank_to"]
-
-    def place(rank: int | None) -> str:
-        return "none" if rank is None else f"#{rank}"
-
+    rank_from, rank_to, place = change["rank_from"], change["rank_to"], _place
     if change["kind"] == ENTERED:
         return f"new {place(rank_to)} (was {place(rank_from)})"
     if change["kind"] == LEFT:
@@ -193,7 +195,7 @@ def format_history(data: dict) -> str:
     lines += ["", f"Top {top} holders: start and end of the period (places in brackets are outside the top)"]
     lines += [table_line(headers), "  ".join("-" * width for width in widths), *(table_line(row) for row in rows)]
 
-    lines += ["", "Changes between snapshots  (↑ up, ↓ down, + entered the top, - left the top, = same place)"]
+    lines += ["", "Changes between snapshots  (↑ up, ↓ down, + entered the top, - left the top, = same place, ~ moved by others)"]
     for interval in data["intervals"]:
         title = f"{_format_time(interval['from'])} -> {_format_time(interval['to'])}"
         if not interval["changes"]:
@@ -201,9 +203,17 @@ def format_history(data: dict) -> str:
             continue
         lines.append(title)
         for change in interval["changes"]:
-            cause = _cause(change, holders[change['holder']]['kind'])
+            if not change["delta"]:
+                continue
             lines.append(
                 f"  {_MARKS[change['kind']]} {_move(change, top):<26} {holders[change['holder']]['name']:<24}"
-                f" {_signed(change['delta']):>16}" + (f"  {cause}" if cause else "")
+                f" {_signed(change['delta']):>16}  {change['cause']}"
             )
+        shifted = [
+            f"{holders[change['holder']]['name']} {_place(change['rank_from'])} -> {_place(change['rank_to'])}"
+            for change in interval["changes"]
+            if not change["delta"]
+        ]
+        if shifted:
+            lines.append("  ~ shifted by others, balance unchanged: " + ", ".join(shifted))
     return "\n".join(lines)

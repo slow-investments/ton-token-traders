@@ -103,8 +103,8 @@ def test_holder_moved_only_by_others_is_explained():
     ledger = Ledger(balances={A: 10 * UNIT, B: 20 * UNIT}, movements=[Movement(5, POOL, B, 15 * UNIT, "t")])
     history = build_history(ledger, [0, 10], 2, dex={POOL}, excluded={POOL})
     data = history_to_dict(history, JETTON, ADDRESSES, step=10)
-    line = next(line for line in format_history(data).splitlines() if "alice.ton" in line and "->" in line)
-    assert "balance unchanged, moved by others" in line
+    assert data["intervals"][0]["changes"][1]["cause"] == "balance unchanged, moved by others"
+    assert "  ~ shifted by others, balance unchanged: alice.ton #1 -> #2" in format_history(data)
 
 
 def test_warnings_are_shown():
