@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Секреты и локальные настройки
+.env
+
+# Результаты запусков и кеш
+out/
+.cache/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
