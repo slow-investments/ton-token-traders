@@ -32,7 +32,8 @@ uv run ton-token-traders EQAM2KWDp9lN0YvxvfSbI0ryjBXwM70rakpNIHbuETatRWA1 -p 24h
 ### Ключ API (необязательно)
 
 Без ключа TON Center разрешает примерно один запрос в секунду — неделя по токену с 30+ пулами
-считается около 40 секунд. С ключом (бесплатно выдаёт бот [@toncenter](https://t.me/toncenter)) — в разы быстрее:
+считается около 40 секунд. С ключом (его можно получить на [toncenter.com](https://toncenter.com/)) лимит выше,
+и запросы идут чаще:
 
 ```bash
 export TONCENTER_API_KEY=...

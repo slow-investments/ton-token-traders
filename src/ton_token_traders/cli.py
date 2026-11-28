@@ -24,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ton-token-traders",
         description="Show who bought and who sold a TON jetton on DEXes over a given period.",
-        epilog=f"Set {API_KEY_ENV} to use a TON Center API key (about 10x faster than anonymous access).",
+        epilog=f"Set {API_KEY_ENV} to use a TON Center API key (higher rate limit than anonymous access).",
     )
     parser.add_argument("token", help="jetton master address (EQ…/UQ… or raw 0:… form)")
     parser.add_argument(
