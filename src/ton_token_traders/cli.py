@@ -6,6 +6,7 @@ import sys
 import time
 
 from .addresses import to_friendly, to_raw
+from .chart import render_chart
 from .holders import build_history, default_step, snapshot_times
 from .holders_report import format_duration, format_history, history_to_dict
 from .http import ApiError
@@ -73,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="rank only wallets: leave out DEX pools and other contracts",
     )
+    holders.add_argument("--html", metavar="FILE", help="also write an interactive chart as a standalone HTML page")
     holders.add_argument("--json", metavar="FILE", help="also write snapshots and changes to a JSON file")
     holders.set_defaults(run=run_holders)
     return parser
@@ -151,6 +153,10 @@ def run_holders(args: argparse.Namespace, token: str) -> int:
     data = history_to_dict(history, jetton, ledger.addresses, step=step)
 
     print(format_history(data))
+    if args.html:
+        with open(args.html, "w", encoding="utf-8") as file:
+            file.write(render_chart(data))
+        _log(f"Saved chart to {args.html}")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as file:
             json.dump(data, file, ensure_ascii=False, indent=1)
