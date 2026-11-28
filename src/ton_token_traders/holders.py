@@ -1,10 +1,11 @@
-"""Reconstruction of the top holders of a jetton at past moments."""
+"""Reconstruction of the top holders of a jetton at past moments and of how the top changed."""
 
-from collections.abc import Collection
+from collections import defaultdict
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from functools import cached_property
 
-from .ledger import Ledger
+from .ledger import Ledger, Movement
 
 _HOUR = 3600
 _DAY = 24 * _HOUR
@@ -105,3 +106,145 @@ def check_snapshots(ledger: Ledger, snapshots: list[Snapshot], top: int) -> list
                 )
                 break
     return warnings
+
+
+ENTERED = "entered"  # was outside the top, now inside
+LEFT = "left"  # was inside the top, now outside
+UP = "up"
+DOWN = "down"
+SAME = "same"  # same place, different balance
+
+
+@dataclass(frozen=True)
+class Flows:
+    """Why a holder's balance changed over an interval, in the jetton's smallest units."""
+
+    bought: int = 0  # net received from DEX contracts, per transaction chain
+    sold: int = 0  # net given to DEX contracts
+    received: int = 0  # plain incoming transfers (and mints)
+    sent: int = 0  # plain outgoing transfers (and burns)
+    # Largest plain-transfer partners as (address, net amount); the address is None for mint/burn.
+    partners: tuple[tuple[str | None, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class Change:
+    holder: str
+    kind: str
+    rank_from: int | None  # None: held nothing
+    rank_to: int | None
+    balance_from: int
+    balance_to: int
+    flows: Flows
+
+    @property
+    def delta(self) -> int:
+        return self.balance_to - self.balance_from
+
+
+@dataclass
+class History:
+    top: int
+    snapshots: list[Snapshot]
+    intervals: list[list[Change]]  # intervals[i] describes snapshots[i] -> snapshots[i + 1]
+    tracked: tuple[str, ...]  # everyone who was in the top at any snapshot
+    warnings: list[str]
+
+
+_MAX_PARTNERS = 3
+
+
+def interval_flows(
+    movements: Iterable[Movement], after: int, until: int, dex: Collection[str] = ()
+) -> dict[str, Flows]:
+    """Break down every holder's balance change within (after, until] by its cause.
+
+    Exchanges with DEX contracts are netted per transaction chain, so a reverted swap
+    (tokens sent and returned) or a route passing through the jetton leaves no trace.
+    """
+    dex_net: dict[tuple[str, object], int] = defaultdict(int)
+    received: dict[str, int] = defaultdict(int)
+    sent: dict[str, int] = defaultdict(int)
+    partners: dict[str, dict[str | None, int]] = defaultdict(lambda: defaultdict(int))
+
+    for index, movement in enumerate(movements):
+        if not after < movement.time <= until:
+            continue
+        chain = movement.trace_id or ("single", index)
+        for holder, other, amount in (
+            (movement.destination, movement.source, movement.amount),
+            (movement.source, movement.destination, -movement.amount),
+        ):
+            if holder is None:
+                continue
+            if other in dex and holder not in dex:
+                dex_net[holder, chain] += amount
+                continue
+            partners[holder][other] += amount
+            if amount > 0:
+                received[holder] += amount
+            else:
+                sent[holder] -= amount
+
+    bought: dict[str, int] = defaultdict(int)
+    sold: dict[str, int] = defaultdict(int)
+    for (holder, _), net in dex_net.items():
+        if net > 0:
+            bought[holder] += net
+        elif net < 0:
+            sold[holder] -= net
+
+    flows = {}
+    for holder in {*bought, *sold, *received, *sent}:
+        largest = sorted(
+            ((other, net) for other, net in partners[holder].items() if net),
+            key=lambda item: (-abs(item[1]), item[0] or ""),
+        )
+        flows[holder] = Flows(bought[holder], sold[holder], received[holder], sent[holder], tuple(largest[:_MAX_PARTNERS]))
+    return flows
+
+
+def _change_kind(rank_from: int | None, rank_to: int | None, top: int) -> str:
+    was_in = rank_from is not None and rank_from <= top
+    is_in = rank_to is not None and rank_to <= top
+    if not was_in:
+        return ENTERED
+    if not is_in:
+        return LEFT
+    if rank_to < rank_from:
+        return UP
+    return DOWN if rank_to > rank_from else SAME
+
+
+def interval_changes(
+    before: Snapshot, after: Snapshot, top: int, movements: Iterable[Movement], dex: Collection[str] = ()
+) -> list[Change]:
+    """What happened to the holders that are in the top at either end of the interval."""
+    flows = interval_flows(movements, before.time, after.time, dex)
+    changes = []
+    for holder in dict.fromkeys((*after.top(top), *before.top(top))):
+        rank_from, rank_to = before.rank(holder), after.rank(holder)
+        balance_from, balance_to = before.balances.get(holder, 0), after.balances.get(holder, 0)
+        if rank_from == rank_to and balance_from == balance_to:
+            continue
+        kind = _change_kind(rank_from, rank_to, top)
+        changes.append(Change(holder, kind, rank_from, rank_to, balance_from, balance_to, flows.get(holder, Flows())))
+    return changes
+
+
+def build_history(
+    ledger: Ledger,
+    times: list[int],
+    top: int,
+    *,
+    dex: Collection[str] = (),
+    excluded: Collection[str] = (),
+) -> History:
+    """Snapshots of the top holders at ``times`` and the changes between consecutive ones."""
+    snapshots = take_snapshots(ledger, times, excluded=excluded)
+    intervals = [
+        interval_changes(before, after, top, ledger.movements, dex)
+        for before, after in zip(snapshots, snapshots[1:])
+    ]
+    tracked = tuple(dict.fromkeys(holder for snapshot in snapshots for holder in snapshot.top(top)))
+    return History(top, snapshots, intervals, tracked, check_snapshots(ledger, snapshots, top))
