@@ -20,12 +20,7 @@ def _period_arg(text: str) -> int:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="ton-token-traders",
-        description="Show who bought and who sold a TON jetton on DEXes over a given period.",
-        epilog=f"Set {API_KEY_ENV} to use a TON Center API key (higher rate limit than anonymous access).",
-    )
+def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("token", help="jetton master address (EQ…/UQ… or raw 0:… form)")
     parser.add_argument(
         "-p",
@@ -35,8 +30,25 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PERIOD",
         help="how far back to look: a number followed by h, d or w (default: 7d)",
     )
-    parser.add_argument("-n", "--top", type=int, default=20, metavar="N", help="rows per table (default: 20)")
-    parser.add_argument("--csv", metavar="FILE", help="also write the totals of every trader to a CSV file")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="ton-token-traders",
+        description="Analyse who trades and who holds a TON jetton.",
+        epilog=f"Set {API_KEY_ENV} to use a TON Center API key (higher rate limit than anonymous access).",
+    )
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    traders = commands.add_parser(
+        "traders",
+        help="who bought and who sold the jetton on DEXes",
+        description="Show who bought and who sold a TON jetton on DEXes over a given period.",
+    )
+    _add_common_arguments(traders)
+    traders.add_argument("-n", "--top", type=int, default=20, metavar="N", help="rows per table (default: 20)")
+    traders.add_argument("--csv", metavar="FILE", help="also write the totals of every trader to a CSV file")
+    traders.set_defaults(run=run_traders)
     return parser
 
 
@@ -49,7 +61,7 @@ def _log(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def run(args: argparse.Namespace, token: str) -> int:
+def run_traders(args: argparse.Namespace, token: str) -> int:
     end = int(time.time())
     start = end - args.period
     toncenter = toncenter_api()
@@ -96,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     try:
-        return run(args, token)
+        return args.run(args, token)
     except ApiError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -11,7 +11,7 @@
 Нужен [uv](https://docs.astral.sh/uv/) (Python 3.12 он поставит сам). Зависимостей у проекта нет.
 
 ```bash
-uv run ton-token-traders EQAM2KWDp9lN0YvxvfSbI0ryjBXwM70rakpNIHbuETatRWA1
+uv run ton-token-traders traders EQAM2KWDp9lN0YvxvfSbI0ryjBXwM70rakpNIHbuETatRWA1
 ```
 
 Параметры:
@@ -24,7 +24,7 @@ uv run ton-token-traders EQAM2KWDp9lN0YvxvfSbI0ryjBXwM70rakpNIHbuETatRWA1
 | `--csv FILE` | сохранить итоги по всем кошелькам в CSV | — |
 
 ```bash
-uv run ton-token-traders EQAM2KWDp9lN0YvxvfSbI0ryjBXwM70rakpNIHbuETatRWA1 -p 24h -n 10 --csv out/arbuz.csv
+uv run ton-token-traders traders EQAM2KWDp9lN0YvxvfSbI0ryjBXwM70rakpNIHbuETatRWA1 -p 24h -n 10 --csv out/arbuz.csv
 ```
 
 Ход работы печатается в stderr, сам отчёт — в stdout, поэтому его можно перенаправить в файл.
